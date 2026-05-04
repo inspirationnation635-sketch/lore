@@ -18,11 +18,19 @@ Every Claude Code session you run leaves behind a JSONL file in `~/.claude/proje
 pipx install lore-cli
 
 # from inside any git repo
-export ANTHROPIC_API_KEY=sk-ant-...
 lore extract        # reads relevant sessions, appends to docs/LORE.md
 ```
 
 That's it. Run it again anytime — it remembers what it's already processed.
+
+### How it talks to Claude
+
+Two backends, auto-selected:
+
+- **CLI (default)** — shells out to your local `claude --print`. Free if you have a Claude Code subscription. No API key needed.
+- **API** — falls back to the Anthropic SDK if `claude` isn't installed. Set `ANTHROPIC_API_KEY` in your env.
+
+Force one with `--backend cli` or `--backend api`.
 
 ## What it captures
 
@@ -48,6 +56,7 @@ style = "categorized"          # or "chronological"
 [extraction]
 model = "claude-sonnet-4-6"    # which Claude to use for distillation
 since = "30d"                  # only process sessions in last 30 days
+backend = "auto"               # "cli" | "api" | "auto"
 
 [filter]
 min_messages = 6               # skip tiny sessions

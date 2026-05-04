@@ -1,12 +1,25 @@
-"""Calls the Claude API to distill a session transcript into LORE-worthy markdown."""
+"""Distills a session transcript into LORE-worthy markdown via Claude.
+
+Two backends:
+  - "cli"  — shell out to the local `claude --print` (uses your Claude Code login,
+            free if you have a subscription, no API key needed)
+  - "api"  — call Anthropic via the SDK (BYOK via ANTHROPIC_API_KEY)
+  - "auto" — try cli first, fall back to api (default)
+"""
 
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 from dataclasses import dataclass
 
 from .parser import Session, render_transcript
 from .prompt import SYSTEM_PROMPT, build_user_message
+
+
+# The signal that the LLM had nothing worth keeping.
+EMPTY_MARKER = "_(no durable findings from this session)_"
 
 
 @dataclass
@@ -14,51 +27,100 @@ class Extraction:
     session_id: str
     title: str | None
     markdown: str  # the section to append to LORE.md
+    backend: str = ""  # "cli" or "api"
     input_tokens: int = 0
     output_tokens: int = 0
 
 
-# The signal that the LLM had nothing worth keeping.
-EMPTY_MARKER = "_(no durable findings from this session)_"
+# ----- backends -----
 
+def _extract_via_cli(transcript: str, model: str) -> str:
+    """Use the local `claude --print` CLI. Uses Tyler's Claude Code subscription."""
+    if not shutil.which("claude"):
+        raise RuntimeError("`claude` CLI not on PATH")
 
-def extract(session: Session, model: str) -> Extraction:
-    """Run the LLM extraction. Requires ANTHROPIC_API_KEY."""
+    user_msg = build_user_message(transcript)
+    cmd = [
+        "claude",
+        "--print",
+        "--model", model,
+        "--system-prompt", SYSTEM_PROMPT,
+        "--no-session-persistence",     # don't pollute ~/.claude/projects with extraction runs
+        "--disable-slash-commands",     # we don't want Skills firing during extraction
+        "--output-format", "text",
+        user_msg,
+    ]
     try:
-        from anthropic import Anthropic  # imported lazily so `lore --help` works without the dep
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=180, check=False,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"claude --print timed out after 180s") from e
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"claude --print failed (exit {result.returncode}): "
+            f"{result.stderr.strip()[:300] or result.stdout.strip()[:300]}"
+        )
+    return result.stdout.strip()
+
+
+def _extract_via_api(transcript: str, model: str) -> tuple[str, int, int]:
+    """Use the Anthropic SDK directly. Requires ANTHROPIC_API_KEY."""
+    try:
+        from anthropic import Anthropic
     except ImportError as e:
         raise RuntimeError(
-            "the `anthropic` package is required. Install lore with its dependencies "
-            "(`pipx install lore-cli` or `pip install anthropic`)."
+            "the `anthropic` package is required for API mode. "
+            "Install with `pip install anthropic`, or use the CLI backend."
         ) from e
 
     if not os.environ.get("ANTHROPIC_API_KEY"):
         raise RuntimeError(
-            "ANTHROPIC_API_KEY is not set. Get a key at https://console.anthropic.com "
-            "and `export ANTHROPIC_API_KEY=...` before running lore."
+            "ANTHROPIC_API_KEY is not set. Either set the env var, or use "
+            "--backend cli to call your local `claude` CLI instead."
         )
 
     client = Anthropic()
-    transcript = render_transcript(session)
-    user_msg = build_user_message(transcript)
-
     resp = client.messages.create(
         model=model,
         max_tokens=2048,
         system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": user_msg}],
+        messages=[{"role": "user", "content": build_user_message(transcript)}],
     )
-
     text_parts = []
     for block in resp.content:
         if getattr(block, "type", None) == "text":
             text_parts.append(block.text)
-    markdown = "\n".join(text_parts).strip()
-
-    return Extraction(
-        session_id=session.session_id,
-        title=session.title,
-        markdown=markdown,
-        input_tokens=getattr(resp.usage, "input_tokens", 0),
-        output_tokens=getattr(resp.usage, "output_tokens", 0),
+    return (
+        "\n".join(text_parts).strip(),
+        getattr(resp.usage, "input_tokens", 0),
+        getattr(resp.usage, "output_tokens", 0),
     )
+
+
+# ----- dispatch -----
+
+def extract(session: Session, model: str, backend: str = "auto") -> Extraction:
+    """Run the extraction. backend: 'cli', 'api', or 'auto' (try cli, fall back)."""
+    transcript = render_transcript(session)
+
+    if backend == "cli":
+        markdown = _extract_via_cli(transcript, model)
+        return Extraction(session.session_id, session.title, markdown, backend="cli")
+
+    if backend == "api":
+        markdown, in_t, out_t = _extract_via_api(transcript, model)
+        return Extraction(session.session_id, session.title, markdown, "api", in_t, out_t)
+
+    if backend == "auto":
+        # Prefer CLI (free for Claude Code users), fall back to API.
+        if shutil.which("claude"):
+            try:
+                markdown = _extract_via_cli(transcript, model)
+                return Extraction(session.session_id, session.title, markdown, backend="cli")
+            except RuntimeError:
+                pass  # fall through to api
+        markdown, in_t, out_t = _extract_via_api(transcript, model)
+        return Extraction(session.session_id, session.title, markdown, "api", in_t, out_t)
+
+    raise ValueError(f"unknown backend: {backend!r} (want 'cli', 'api', or 'auto')")

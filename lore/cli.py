@@ -75,7 +75,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     for s in pending:
         label = s.title or s.session_id[:8]
         try:
-            ext = extract(s, model=cfg.model)
+            ext = extract(s, model=cfg.model, backend=args.backend or cfg.backend)
         except Exception as e:
             print(f"  [fail]  {label} — {e}")
             failed += 1
@@ -145,6 +145,9 @@ style = "categorized"          # "categorized" or "chronological"
 [extraction]
 model = "claude-sonnet-4-6"    # which Claude to use
 since = "30d"                  # only process sessions in last N days/hours/minutes (e.g. "30d", "24h")
+backend = "auto"               # "cli" uses local `claude --print` (free w/ Claude Code subscription)
+                               # "api" uses ANTHROPIC_API_KEY (BYOK)
+                               # "auto" tries cli first, falls back to api
 
 [filter]
 min_messages = 6               # skip sessions with fewer than this many messages
@@ -161,7 +164,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p_extract = sub.add_parser("extract", help="extract pending sessions into LORE.md")
     p_extract.add_argument("--since", help="time window, e.g. '7d', '24h' (overrides config)")
-    p_extract.add_argument("--session", help="extract only this session id")
+    p_extract.add_argument("--session", help="extract only this session id (prefix ok)")
+    p_extract.add_argument("--backend", choices=["auto", "cli", "api"], default=None,
+                           help="'cli' uses local `claude --print` (free w/ subscription); 'api' uses ANTHROPIC_API_KEY; 'auto' tries cli then api")
     p_extract.set_defaults(func=cmd_extract)
 
     p_status = sub.add_parser("status", help="show which sessions are processed/pending")

@@ -20,6 +20,7 @@ DEFAULTS = {
     "extraction": {
         "model": "claude-sonnet-4-6",
         "since": "30d",
+        "backend": "auto",  # "auto" | "cli" | "api"
     },
     "filter": {
         "min_messages": 6,
@@ -34,6 +35,7 @@ class Config:
     output_style: str
     model: str
     since: str
+    backend: str
     min_messages: int
     exclude_patterns: list[str] = field(default_factory=list)
     repo_root: Path = field(default_factory=Path.cwd)
@@ -64,6 +66,7 @@ def load(repo_root: Path | None = None) -> Config:
         output_style=raw["output"]["style"],
         model=raw["extraction"]["model"],
         since=raw["extraction"]["since"],
+        backend=raw["extraction"].get("backend", "auto"),
         min_messages=int(raw["filter"]["min_messages"]),
         exclude_patterns=list(raw["filter"].get("exclude_patterns", [])),
         repo_root=repo_root,
