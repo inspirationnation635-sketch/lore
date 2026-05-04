@@ -1,0 +1,184 @@
+"""argparse-based CLI for lore."""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import sys
+from pathlib import Path
+
+from . import __version__
+from .config import Config, load as load_config
+from .extractor import EMPTY_MARKER, extract
+from .parser import Session, find_sessions_for_repo, parse_session_file, parse_since
+from .store import State, append_extraction
+
+
+# ---------- helpers ----------
+
+def _find_repo_root(start: Path) -> Path:
+    """Walk up from start looking for a .git dir; fall back to start."""
+    cur = start.resolve()
+    for _ in range(20):
+        if (cur / ".git").exists():
+            return cur
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    return start.resolve()
+
+
+def _filter_sessions(
+    sessions: list[Session], cfg: Config, only_session_id: str | None = None
+) -> list[Session]:
+    out = []
+    for s in sessions:
+        if only_session_id and not s.session_id.startswith(only_session_id):
+            continue
+        # don't apply min_messages filter when a specific session was requested
+        if only_session_id is None and len(s.messages) < cfg.min_messages:
+            continue
+        if any(fnmatch.fnmatch((s.title or "").lower(), pat.lower()) for pat in cfg.exclude_patterns):
+            continue
+        out.append(s)
+    return out
+
+
+# ---------- commands ----------
+
+def cmd_extract(args: argparse.Namespace) -> int:
+    cfg = load_config(_find_repo_root(Path.cwd()))
+    state = State.load(cfg.state_path)
+
+    since = parse_since(args.since or cfg.since)
+    if args.session:
+        # explicit single session: still pull all candidate paths
+        all_sessions = find_sessions_for_repo(cfg.repo_root, since=None)
+        sessions = _filter_sessions(all_sessions, cfg, only_session_id=args.session)
+        if not sessions:
+            # also try to find by raw path or stem in case --session was given outside repo scope
+            print(f"no session matched id {args.session!r} for this repo", file=sys.stderr)
+            return 1
+    else:
+        all_sessions = find_sessions_for_repo(cfg.repo_root, since=since)
+        sessions = _filter_sessions(all_sessions, cfg)
+
+    pending = [s for s in sessions if s.session_id not in state.processed]
+    if not pending:
+        print(f"nothing to do — {len(sessions)} candidate session(s), all already processed.")
+        return 0
+
+    print(f"processing {len(pending)} session(s)...")
+    written = 0
+    skipped = 0
+    failed = 0
+    for s in pending:
+        label = s.title or s.session_id[:8]
+        try:
+            ext = extract(s, model=cfg.model)
+        except Exception as e:
+            print(f"  [fail]  {label} — {e}")
+            failed += 1
+            continue
+
+        if not ext.markdown.strip() or ext.markdown.strip() == EMPTY_MARKER:
+            print(f"  [skip]  {label} (no durable findings)")
+            state.mark(s.session_id)
+            skipped += 1
+            continue
+
+        if append_extraction(cfg.output_path, ext, started_at=s.started_at):
+            print(f"  [write] {label} -> {cfg.output_path}")
+            state.mark(s.session_id)
+            written += 1
+
+    state.save(cfg.state_path)
+    print(f"\ndone. wrote {written}, skipped {skipped}, failed {failed}.")
+    return 0 if failed == 0 else 2
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    cfg = load_config(_find_repo_root(Path.cwd()))
+    state = State.load(cfg.state_path)
+    since = parse_since(args.since or cfg.since)
+    all_sessions = find_sessions_for_repo(cfg.repo_root, since=since)
+    candidates = _filter_sessions(all_sessions, cfg)
+    pending = [s for s in candidates if s.session_id not in state.processed]
+
+    print(f"repo: {cfg.repo_root}")
+    print(f"output: {cfg.output_path}")
+    print(f"state:  {cfg.state_path}")
+    print(f"window: {args.since or cfg.since}")
+    print()
+    print(f"sessions found in window: {len(all_sessions)}")
+    print(f"  passing filter:         {len(candidates)}")
+    print(f"  already processed:      {len(candidates) - len(pending)}")
+    print(f"  pending:                {len(pending)}")
+    if pending:
+        print("\npending:")
+        for s in pending[:20]:
+            label = s.title or "(untitled)"
+            print(f"  {s.session_id[:8]}  {label}  ({len(s.messages)} msgs)")
+        if len(pending) > 20:
+            print(f"  ... and {len(pending) - 20} more")
+    return 0
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    repo_root = _find_repo_root(Path.cwd())
+    target = repo_root / ".lore.toml"
+    if target.exists() and not args.force:
+        print(f"{target} already exists. use --force to overwrite.", file=sys.stderr)
+        return 1
+    target.write_text(_DEFAULT_TOML)
+    print(f"wrote {target}")
+    return 0
+
+
+_DEFAULT_TOML = """# Configuration for lore.
+# All fields optional — these are the defaults.
+
+[output]
+path = "docs/LORE.md"          # where the lore file lives
+style = "categorized"          # "categorized" or "chronological"
+
+[extraction]
+model = "claude-sonnet-4-6"    # which Claude to use
+since = "30d"                  # only process sessions in last N days/hours/minutes (e.g. "30d", "24h")
+
+[filter]
+min_messages = 6               # skip sessions with fewer than this many messages
+exclude_patterns = []          # session-title globs to skip, e.g. ["*test*"]
+"""
+
+
+# ---------- main ----------
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="lore", description="Turn Claude Code sessions into a LORE.md file.")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    p_extract = sub.add_parser("extract", help="extract pending sessions into LORE.md")
+    p_extract.add_argument("--since", help="time window, e.g. '7d', '24h' (overrides config)")
+    p_extract.add_argument("--session", help="extract only this session id")
+    p_extract.set_defaults(func=cmd_extract)
+
+    p_status = sub.add_parser("status", help="show which sessions are processed/pending")
+    p_status.add_argument("--since", help="time window override")
+    p_status.set_defaults(func=cmd_status)
+
+    p_init = sub.add_parser("init", help="write a starter .lore.toml in the repo root")
+    p_init.add_argument("--force", action="store_true", help="overwrite existing config")
+    p_init.set_defaults(func=cmd_init)
+
+    args = p.parse_args(argv)
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        print("\ninterrupted", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

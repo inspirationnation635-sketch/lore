@@ -1,0 +1,14 @@
+# lore configuration example
+# Copy to .lore.toml in your repo root and customize.
+
+[output]
+path = "docs/LORE.md"
+style = "categorized"
+
+[extraction]
+model = "claude-sonnet-4-6"
+since = "30d"
+
+[filter]
+min_messages = 6
+exclude_patterns = []
