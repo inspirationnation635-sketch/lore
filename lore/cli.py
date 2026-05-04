@@ -124,6 +124,34 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_preview(args: argparse.Namespace) -> int:
+    """Run extraction on one session and print to stdout — no write, no state update."""
+    cfg = load_config(_find_repo_root(Path.cwd()))
+
+    all_sessions = find_sessions_for_repo(cfg.repo_root, since=None)
+    sessions = _filter_sessions(all_sessions, cfg, only_session_id=args.session)
+    if not sessions:
+        print(f"no session matched id {args.session!r} for this repo", file=sys.stderr)
+        return 1
+    if len(sessions) > 1:
+        print(f"prefix {args.session!r} matched {len(sessions)} sessions; use a longer prefix.",
+              file=sys.stderr)
+        for s in sessions[:5]:
+            print(f"  {s.session_id}  {s.title or '(untitled)'}", file=sys.stderr)
+        return 1
+
+    s = sessions[0]
+    label = s.title or s.session_id[:8]
+    print(f"# preview — {label}  ({len(s.messages)} msgs)\n", file=sys.stderr)
+    try:
+        ext = extract(s, model=cfg.model, backend=args.backend or cfg.backend)
+    except Exception as e:
+        print(f"failed: {e}", file=sys.stderr)
+        return 2
+    print(ext.markdown)
+    return 0
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     repo_root = _find_repo_root(Path.cwd())
     target = repo_root / ".lore.toml"
@@ -172,6 +200,11 @@ def main(argv: list[str] | None = None) -> int:
     p_status = sub.add_parser("status", help="show which sessions are processed/pending")
     p_status.add_argument("--since", help="time window override")
     p_status.set_defaults(func=cmd_status)
+
+    p_preview = sub.add_parser("preview", help="extract one session and print to stdout (dry run, no write)")
+    p_preview.add_argument("session", help="session id (prefix ok)")
+    p_preview.add_argument("--backend", choices=["auto", "cli", "api"], default=None)
+    p_preview.set_defaults(func=cmd_preview)
 
     p_init = sub.add_parser("init", help="write a starter .lore.toml in the repo root")
     p_init.add_argument("--force", action="store_true", help="overwrite existing config")

@@ -71,9 +71,44 @@ All fields are optional. Defaults are sensible.
 lore extract              # extract from all unprocessed sessions for this repo
 lore extract --since 7d   # only sessions in last 7 days
 lore extract --session ID # extract just one session by ID
+lore preview ID           # extract one session, print to stdout, don't write (dry run)
 lore status               # show which sessions are processed/pending
 lore init                 # create a starter .lore.toml
 ```
+
+## What real output looks like
+
+Run `lore preview` against any of your past sessions to see what it'd write. Here's the actual output from one of mine — a session where I'd debugged a TTS gotcha in a voice-assistant repo:
+
+```markdown
+### Decisions
+
+- `extract_spoken` in `~/axel/axel.py` strips fenced code blocks, inline backtick
+  spans, and shell-prompt lines (`$`, `#`, `>`, paths) from the fallback text
+  before TTS. Why: the fallback was reading raw terminal output and code aloud
+  when no `SAY:` line was present.
+
+### Gotchas
+
+- The `SAY:` convention in Axel replies is load-bearing for TTS quality. If the
+  assistant omits `SAY:` lines, `extract_spoken` falls back to the full reply —
+  even with code fences. The stripping heuristic catches most cases but isn't a
+  substitute for always tagging spoken lines.
+- After patching `axel.py`, the daemon must be **reloaded** (not just signaled) —
+  the old code stays in memory until the LaunchAgent restarts the process.
+  Reload via `launchctl` against `io.tyler.axel.daemon`.
+
+### Domain
+
+- `~/axel/axel.py` is the voice loop daemon. Pipeline per turn:
+  mic → wake word → record → Whisper → agent → `extract_spoken` → `say` → speakers.
+- The Axel daemon registers three LaunchAgent labels:
+  `application.io.tyler.axel.<pid>.<pid>` (session),
+  `io.tyler.axel.daemon` (main background loop),
+  `io.tyler.axel.menubar` (menu-bar UI). Target `io.tyler.axel.daemon` for reload.
+```
+
+That's two short bug-fix sessions distilled — versioned in the repo, future-you (or a teammate) reads `LORE.md` and skips the rediscovery.
 
 ## How does this differ from X?
 
