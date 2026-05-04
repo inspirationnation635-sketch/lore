@@ -15,7 +15,7 @@ Every Claude Code session you run leaves behind a JSONL file in `~/.claude/proje
 
 ```bash
 # install
-pipx install lore-cli
+pipx install claude-lore
 
 # from inside any git repo
 lore extract        # reads relevant sessions, appends to docs/LORE.md

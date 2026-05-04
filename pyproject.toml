@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "lore-cli"
+name = "claude-lore"
 version = "0.1.0"
 description = "Turn your Claude Code sessions into a LORE.md file your whole repo can read."
 readme = "README.md"
