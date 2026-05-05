@@ -79,7 +79,12 @@ def cmd_extract(args: argparse.Namespace) -> int:
     for s in pending:
         label = s.title or s.session_id[:8]
         try:
-            ext = extract(s, model=cfg.model, backend=args.backend or cfg.backend)
+            ext = extract(
+                s,
+                model=cfg.model,
+                backend=args.backend or cfg.backend,
+                existing_lore_path=cfg.output_path,
+            )
         except Exception as e:
             print(f"  [fail]  {label} — {e}", file=sys.stderr)
             failed += 1
@@ -149,7 +154,12 @@ def cmd_preview(args: argparse.Namespace) -> int:
     label = s.title or s.session_id[:8]
     print(f"# preview — {label}  ({len(s.messages)} msgs)\n", file=sys.stderr)
     try:
-        ext = extract(s, model=cfg.model, backend=args.backend or cfg.backend)
+        ext = extract(
+            s,
+            model=cfg.model,
+            backend=args.backend or cfg.backend,
+            existing_lore_path=cfg.output_path,
+        )
     except Exception as e:
         print(f"failed: {e}", file=sys.stderr)
         return 2

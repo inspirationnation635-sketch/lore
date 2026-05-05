@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
 from .parser import Session, render_transcript
 from .prompt import SYSTEM_PROMPT, build_user_message
@@ -32,14 +33,24 @@ class Extraction:
     output_tokens: int = 0
 
 
+def _read_existing_lore(path: Path | None) -> str | None:
+    """Read an existing LORE.md file if it exists; return None otherwise."""
+    if path is None or not path.exists():
+        return None
+    try:
+        return path.read_text()
+    except OSError:
+        return None
+
+
 # ----- backends -----
 
-def _extract_via_cli(transcript: str, model: str) -> str:
+def _extract_via_cli(transcript: str, model: str, existing_lore: str | None = None) -> str:
     """Use the local `claude --print` CLI. Uses Tyler's Claude Code subscription."""
     if not shutil.which("claude"):
         raise RuntimeError("`claude` CLI not on PATH")
 
-    user_msg = build_user_message(transcript)
+    user_msg = build_user_message(transcript, existing_lore=existing_lore)
     cmd = [
         "claude",
         "--print",
@@ -64,7 +75,9 @@ def _extract_via_cli(transcript: str, model: str) -> str:
     return result.stdout.strip()
 
 
-def _extract_via_api(transcript: str, model: str) -> tuple[str, int, int]:
+def _extract_via_api(
+    transcript: str, model: str, existing_lore: str | None = None
+) -> tuple[str, int, int]:
     """Use the Anthropic SDK directly. Requires ANTHROPIC_API_KEY."""
     try:
         from anthropic import Anthropic
@@ -85,7 +98,7 @@ def _extract_via_api(transcript: str, model: str) -> tuple[str, int, int]:
         model=model,
         max_tokens=2048,
         system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": build_user_message(transcript)}],
+        messages=[{"role": "user", "content": build_user_message(transcript, existing_lore=existing_lore)}],
     )
     text_parts = []
     for block in resp.content:
@@ -100,27 +113,37 @@ def _extract_via_api(transcript: str, model: str) -> tuple[str, int, int]:
 
 # ----- dispatch -----
 
-def extract(session: Session, model: str, backend: str = "auto") -> Extraction:
-    """Run the extraction. backend: 'cli', 'api', or 'auto' (try cli, fall back)."""
+def extract(
+    session: Session,
+    model: str,
+    backend: str = "auto",
+    existing_lore_path: Path | None = None,
+) -> Extraction:
+    """Run the extraction. backend: 'cli', 'api', or 'auto' (try cli, fall back).
+
+    If `existing_lore_path` is given and points at a real file, its contents are
+    passed to the model as context so it can skip findings already documented.
+    """
     transcript = render_transcript(session)
+    existing_lore = _read_existing_lore(existing_lore_path)
 
     if backend == "cli":
-        markdown = _extract_via_cli(transcript, model)
+        markdown = _extract_via_cli(transcript, model, existing_lore)
         return Extraction(session.session_id, session.title, markdown, backend="cli")
 
     if backend == "api":
-        markdown, in_t, out_t = _extract_via_api(transcript, model)
+        markdown, in_t, out_t = _extract_via_api(transcript, model, existing_lore)
         return Extraction(session.session_id, session.title, markdown, "api", in_t, out_t)
 
     if backend == "auto":
         # Prefer CLI (free for Claude Code users), fall back to API.
         if shutil.which("claude"):
             try:
-                markdown = _extract_via_cli(transcript, model)
+                markdown = _extract_via_cli(transcript, model, existing_lore)
                 return Extraction(session.session_id, session.title, markdown, backend="cli")
             except RuntimeError:
                 pass  # fall through to api
-        markdown, in_t, out_t = _extract_via_api(transcript, model)
+        markdown, in_t, out_t = _extract_via_api(transcript, model, existing_lore)
         return Extraction(session.session_id, session.title, markdown, "api", in_t, out_t)
 
     raise ValueError(f"unknown backend: {backend!r} (want 'cli', 'api', or 'auto')")

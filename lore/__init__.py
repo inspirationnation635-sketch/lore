@@ -1,3 +1,3 @@
 """lore — turn Claude Code sessions into a per-project LORE.md."""
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"

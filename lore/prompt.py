@@ -17,6 +17,7 @@ WHAT NOT TO CAPTURE
 - Generic AI chitchat or planning text
 - Tool noise (file reads, bash invocations, search results) unless they reveal a non-obvious fact
 - Restating things already obvious from the code
+- **Findings already documented in the existing LORE.md (when one is provided as context)** — only emit findings that ADD new knowledge. If a session reinforces an existing finding without adding nuance, skip it. If it adds a meaningful detail, write a refined replacement that supersedes the old one (the human curator can merge later).
 
 OUTPUT FORMAT
 - Markdown
@@ -33,15 +34,53 @@ STYLE
 """
 
 
-def build_user_message(transcript: str, project_summary: str | None = None) -> str:
-    """Wrap the transcript with extraction instructions."""
-    parts = []
+# Cap on how much existing-LORE we send as context. Sonnet handles 200k tokens but
+# stuffing the whole thing every extraction wastes money + slows the call. 12k chars
+# is enough to convey current findings; if LORE is bigger than that we send the tail.
+EXISTING_LORE_CAP_CHARS = 12_000
+
+
+def build_user_message(
+    transcript: str,
+    project_summary: str | None = None,
+    existing_lore: str | None = None,
+) -> str:
+    """Wrap the transcript with extraction instructions.
+
+    If `existing_lore` is provided (the repo's current LORE.md content), we tell
+    the model what's already documented so it can skip duplicates and write
+    only NEW findings.
+    """
+    parts: list[str] = []
     if project_summary:
-        parts.append(f"PROJECT CONTEXT:\n{project_summary}\n")
-    parts.append("Extract durable knowledge from this session transcript:\n\n")
+        parts.append(f"PROJECT CONTEXT:\n{project_summary}\n\n")
+
+    if existing_lore and existing_lore.strip():
+        truncated = _trim_existing_lore(existing_lore)
+        parts.append(
+            "EXISTING LORE FOR THIS REPO (already documented; do not repeat these findings):\n\n"
+        )
+        parts.append("```markdown\n")
+        parts.append(truncated)
+        parts.append("\n```\n\n")
+
+    parts.append("SESSION TRANSCRIPT TO EXTRACT FROM:\n\n")
     parts.append(transcript)
     parts.append(
         "\n\nNow write the markdown that should be appended to this repo's LORE.md."
         " Output ONLY the markdown — no preamble, no explanation."
+        " Remember: skip findings already covered above; emit only new knowledge."
     )
     return "".join(parts)
+
+
+def _trim_existing_lore(text: str) -> str:
+    """Keep the existing LORE small enough to be cheap to send.
+
+    Strategy: prefer the tail. Recent sessions are the most likely to overlap
+    with what we're extracting now, and the LORE.md format already groups
+    most-recent-on-top-or-bottom. We slice the last EXISTING_LORE_CAP_CHARS chars.
+    """
+    if len(text) <= EXISTING_LORE_CAP_CHARS:
+        return text
+    return "[... earlier entries elided ...]\n\n" + text[-EXISTING_LORE_CAP_CHARS:]
