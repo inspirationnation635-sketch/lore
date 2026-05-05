@@ -41,7 +41,7 @@ class State:
 
 HEADER = """# LORE
 
-> What this codebase has taught us. Auto-maintained by [`lore`](https://github.com/tylerw/lore) — distilled from Claude Code session history.
+> What this codebase has taught us. Auto-maintained by [`lore`](https://github.com/inspirationnation635-sketch/lore) — distilled from Claude Code session history.
 >
 > Add findings manually below the auto-generated entries; lore won't touch them.
 """

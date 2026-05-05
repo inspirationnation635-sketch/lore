@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "claude-lore"
-version = "0.1.0"
+version = "0.1.1"
 description = "Turn your Claude Code sessions into a LORE.md file your whole repo can read."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -28,9 +28,9 @@ dependencies = [
 lore = "lore.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/tylerw/lore"
-Repository = "https://github.com/tylerw/lore"
-Issues = "https://github.com/tylerw/lore/issues"
+Homepage = "https://github.com/inspirationnation635-sketch/lore"
+Repository = "https://github.com/inspirationnation635-sketch/lore"
+Issues = "https://github.com/inspirationnation635-sketch/lore/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["lore"]

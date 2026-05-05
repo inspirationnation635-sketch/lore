@@ -140,4 +140,4 @@ MIT
 
 ## Status
 
-v0.1 — works, ship it. Built by [@tylerw](https://github.com/tylerw) with [Axel](https://anthropic.com/claude).
+v0.1 — works, ship it. Built by [@inspirationnation635-sketch](https://github.com/inspirationnation635-sketch) with [Axel](https://anthropic.com/claude).
