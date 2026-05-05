@@ -10,6 +10,7 @@ from pathlib import Path
 from . import __version__
 from .config import Config, load as load_config
 from .extractor import EMPTY_MARKER, extract
+from .hook import cmd_hook, cmd_install_hook, cmd_uninstall_hook
 from .parser import Session, find_sessions_for_repo, parse_session_file, parse_since
 from .store import State, append_extraction
 
@@ -50,13 +51,16 @@ def cmd_extract(args: argparse.Namespace) -> int:
     cfg = load_config(_find_repo_root(Path.cwd()))
     state = State.load(cfg.state_path)
 
+    def emit(line: str) -> None:
+        if not args.quiet:
+            print(line)
+
     since = parse_since(args.since or cfg.since)
     if args.session:
         # explicit single session: still pull all candidate paths
         all_sessions = find_sessions_for_repo(cfg.repo_root, since=None)
         sessions = _filter_sessions(all_sessions, cfg, only_session_id=args.session)
         if not sessions:
-            # also try to find by raw path or stem in case --session was given outside repo scope
             print(f"no session matched id {args.session!r} for this repo", file=sys.stderr)
             return 1
     else:
@@ -65,10 +69,10 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
     pending = [s for s in sessions if s.session_id not in state.processed]
     if not pending:
-        print(f"nothing to do — {len(sessions)} candidate session(s), all already processed.")
+        emit(f"nothing to do — {len(sessions)} candidate session(s), all already processed.")
         return 0
 
-    print(f"processing {len(pending)} session(s)...")
+    emit(f"processing {len(pending)} session(s)...")
     written = 0
     skipped = 0
     failed = 0
@@ -77,23 +81,24 @@ def cmd_extract(args: argparse.Namespace) -> int:
         try:
             ext = extract(s, model=cfg.model, backend=args.backend or cfg.backend)
         except Exception as e:
-            print(f"  [fail]  {label} — {e}")
+            print(f"  [fail]  {label} — {e}", file=sys.stderr)
             failed += 1
             continue
 
         if not ext.markdown.strip() or ext.markdown.strip() == EMPTY_MARKER:
-            print(f"  [skip]  {label} (no durable findings)")
+            emit(f"  [skip]  {label} (no durable findings)")
             state.mark(s.session_id)
             skipped += 1
             continue
 
         if append_extraction(cfg.output_path, ext, started_at=s.started_at):
+            # Always print writes — that's the user-visible signal even in --quiet mode.
             print(f"  [write] {label} -> {cfg.output_path}")
             state.mark(s.session_id)
             written += 1
 
     state.save(cfg.state_path)
-    print(f"\ndone. wrote {written}, skipped {skipped}, failed {failed}.")
+    emit(f"\ndone. wrote {written}, skipped {skipped}, failed {failed}.")
     return 0 if failed == 0 else 2
 
 
@@ -195,6 +200,8 @@ def main(argv: list[str] | None = None) -> int:
     p_extract.add_argument("--session", help="extract only this session id (prefix ok)")
     p_extract.add_argument("--backend", choices=["auto", "cli", "api"], default=None,
                            help="'cli' uses local `claude --print` (free w/ subscription); 'api' uses ANTHROPIC_API_KEY; 'auto' tries cli then api")
+    p_extract.add_argument("--quiet", "-q", action="store_true",
+                           help="suppress progress lines (writes still print). useful for hooks/cron.")
     p_extract.set_defaults(func=cmd_extract)
 
     p_status = sub.add_parser("status", help="show which sessions are processed/pending")
@@ -209,6 +216,16 @@ def main(argv: list[str] | None = None) -> int:
     p_init = sub.add_parser("init", help="write a starter .lore.toml in the repo root")
     p_init.add_argument("--force", action="store_true", help="overwrite existing config")
     p_init.set_defaults(func=cmd_init)
+
+    p_install = sub.add_parser("install-hook",
+        help="add a Claude Code Stop hook so lore auto-extracts on session end")
+    p_install.set_defaults(func=cmd_install_hook)
+
+    p_uninstall = sub.add_parser("uninstall-hook", help="remove the Stop hook")
+    p_uninstall.set_defaults(func=cmd_uninstall_hook)
+
+    p_hookrun = sub.add_parser("hook", help="(internal) Stop-hook handler — reads JSON from stdin")
+    p_hookrun.set_defaults(func=cmd_hook)
 
     args = p.parse_args(argv)
     try:

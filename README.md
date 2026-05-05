@@ -23,6 +23,16 @@ lore extract        # reads relevant sessions, appends to docs/LORE.md
 
 That's it. Run it again anytime — it remembers what it's already processed.
 
+### Auto mode (recommended)
+
+```bash
+lore install-hook
+```
+
+This adds a Claude Code Stop hook to `~/.claude/settings.json`. From then on, every time a Claude Code session ends, lore extracts it in the background and appends to the relevant repo's `LORE.md`. Set it once, never think about it again.
+
+Uninstall any time with `lore uninstall-hook`.
+
 ### How it talks to Claude
 
 Two backends, auto-selected:
@@ -71,9 +81,12 @@ All fields are optional. Defaults are sensible.
 lore extract              # extract from all unprocessed sessions for this repo
 lore extract --since 7d   # only sessions in last 7 days
 lore extract --session ID # extract just one session by ID
+lore extract --quiet      # suppress progress output (writes still print)
 lore preview ID           # extract one session, print to stdout, don't write (dry run)
 lore status               # show which sessions are processed/pending
 lore init                 # create a starter .lore.toml
+lore install-hook         # auto-extract on every Claude Code session end
+lore uninstall-hook       # remove the auto-extract hook
 ```
 
 ## What real output looks like
