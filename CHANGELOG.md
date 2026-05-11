@@ -4,6 +4,15 @@ All notable changes to `lore` are tracked here. Format: [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-05-11
+
+### Added
+- **`lore consolidate`** — a one-shot rewrite of `LORE.md` that merges duplicate / overlapping findings across all session sections. Sends the whole file to Claude with explicit instructions to preserve all information, drop duplicates, and reorganize thematically. Always writes a `LORE.md.bak` backup before overwriting; `--dry-run` prints to stdout without touching the file. Useful for repos whose LORE.md grew up before v0.2's skip-already-covered prompt, or for any project where the curated view has drifted from the per-session view.
+- 7 new tests covering the consolidator (read errors, empty-file guard, backup behavior, model dispatch). Total suite: **36 passing**.
+
+### Changed
+- README + CLI help now document `consolidate`.
+
 ## [0.2.0] — 2026-05-04
 
 ### Added
@@ -45,6 +54,8 @@ First public release. Distill Claude Code session JSONL files into a per-repo `L
 ### Configuration
 - `.lore.toml` in the repo root, all fields optional.
 
-[Unreleased]: https://github.com/inspirationnation635-sketch/lore/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/inspirationnation635-sketch/lore/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/inspirationnation635-sketch/lore/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/inspirationnation635-sketch/lore/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/inspirationnation635-sketch/lore/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/inspirationnation635-sketch/lore/releases/tag/v0.1.0

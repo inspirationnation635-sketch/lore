@@ -83,6 +83,8 @@ lore extract --since 7d   # only sessions in last 7 days
 lore extract --session ID # extract just one session by ID
 lore extract --quiet      # suppress progress output (writes still print)
 lore preview ID           # extract one session, print to stdout, don't write (dry run)
+lore consolidate          # merge duplicate findings across LORE.md via Claude (backs up first)
+lore consolidate --dry-run # print the consolidated result to stdout, don't overwrite
 lore status               # show which sessions are processed/pending
 lore init                 # create a starter .lore.toml
 lore install-hook         # auto-extract on every Claude Code session end

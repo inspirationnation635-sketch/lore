@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import Config, load as load_config
+from .consolidator import consolidate, write_with_backup
 from .extractor import EMPTY_MARKER, extract
 from .hook import cmd_hook, cmd_install_hook, cmd_uninstall_hook
 from .parser import Session, find_sessions_for_repo, parse_session_file, parse_since
@@ -167,6 +168,48 @@ def cmd_preview(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_consolidate(args: argparse.Namespace) -> int:
+    """Merge duplicate findings in LORE.md via Claude.
+
+    With --dry-run, prints the consolidated result to stdout without overwriting.
+    Without --dry-run, writes a `.bak` backup of the original alongside the new file.
+    """
+    cfg = load_config(_find_repo_root(Path.cwd()))
+    lore_path = cfg.output_path
+
+    if not lore_path.exists():
+        print(f"no LORE.md found at {lore_path}", file=sys.stderr)
+        print("run `lore extract` first to produce one.", file=sys.stderr)
+        return 1
+
+    print(f"consolidating {lore_path} ...", file=sys.stderr)
+    try:
+        original, consolidated = consolidate(
+            lore_path,
+            model=cfg.model,
+            backend=args.backend or cfg.backend,
+        )
+    except Exception as e:
+        print(f"failed: {e}", file=sys.stderr)
+        return 2
+
+    if not consolidated.strip():
+        print("consolidation returned empty output — refusing to overwrite.", file=sys.stderr)
+        return 2
+
+    if args.dry_run:
+        print(consolidated)
+        return 0
+
+    backup = write_with_backup(lore_path, consolidated)
+    orig_lines = len(original.splitlines())
+    new_lines = len(consolidated.splitlines())
+    print(f"  backup: {backup}", file=sys.stderr)
+    print(f"  wrote:  {lore_path}  ({orig_lines} -> {new_lines} lines)", file=sys.stderr)
+    print(f"\nreview the change with: diff {backup} {lore_path}", file=sys.stderr)
+    return 0
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     repo_root = _find_repo_root(Path.cwd())
     target = repo_root / ".lore.toml"
@@ -222,6 +265,13 @@ def main(argv: list[str] | None = None) -> int:
     p_preview.add_argument("session", help="session id (prefix ok)")
     p_preview.add_argument("--backend", choices=["auto", "cli", "api"], default=None)
     p_preview.set_defaults(func=cmd_preview)
+
+    p_consolidate = sub.add_parser("consolidate",
+        help="merge duplicate findings in LORE.md via Claude (rewrites the file, makes a .bak)")
+    p_consolidate.add_argument("--dry-run", action="store_true",
+        help="print the consolidated output to stdout without overwriting")
+    p_consolidate.add_argument("--backend", choices=["auto", "cli", "api"], default=None)
+    p_consolidate.set_defaults(func=cmd_consolidate)
 
     p_init = sub.add_parser("init", help="write a starter .lore.toml in the repo root")
     p_init.add_argument("--force", action="store_true", help="overwrite existing config")
